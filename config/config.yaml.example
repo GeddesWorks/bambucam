@@ -26,6 +26,12 @@ camera:
   timeout_seconds: 30
   retries: 3
   retry_delay_seconds: 2
+  # Focus check (Maker Studio calls POST /focus-check while idle). gphoto2 --set-config
+  # values before the autofocus shot and after it. Verify the names on the Pi with
+  # `gphoto2 --list-config`; the "after" list must return the D40 to manual focus.
+  focus_before: ["autofocusdrive=1"]
+  focus_after: []
+  focus_settle_seconds: 1.5
 
 # Capture storage
 capture:

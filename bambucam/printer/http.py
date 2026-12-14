@@ -68,6 +68,9 @@ def _parse_native_payload(data: dict) -> tuple[str | None, PrintJob | None]:
 
 class _RequestHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
+        if self.path == "/focus-check":
+            self._focus_check()
+            return
         content_length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(content_length)
 
@@ -117,6 +120,28 @@ class _RequestHandler(BaseHTTPRequestHandler):
 
         self._respond(200, {"status": "ok"})
 
+    def _focus_check(self) -> None:
+        handler = getattr(self.server._provider, "focus_handler", None)
+        if handler is None:
+            self._respond(404, {"error": "focus check not available"})
+            return
+        length = int(self.headers.get("Content-Length", 0) or 0)
+        try:
+            data = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            data = {}
+        try:
+            jpeg = handler(bool(data.get("autofocus", True)))
+        except Exception as e:  # noqa: BLE001 - tell the caller why
+            busy = type(e).__name__ == "BusyError"
+            self._respond(409 if busy else 500, {"error": str(e)})
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(jpeg)))
+        self.end_headers()
+        self.wfile.write(jpeg)
+
     def do_GET(self) -> None:
         if self.path == "/health":
             provider = self.server._provider
@@ -144,6 +169,8 @@ class HttpPrinterProvider(PrinterProvider):
         self._current_job: PrintJob | None = None
         self._printing = False
         self._event_callback: PrintEventCallback | None = None
+        # Set by the daemon: (autofocus: bool) -> JPEG bytes, for Maker Studio's focus check.
+        self.focus_handler: Callable[[bool], bytes] | None = None
         self._server: HTTPServer | None = None
         self._thread: threading.Thread | None = None
 

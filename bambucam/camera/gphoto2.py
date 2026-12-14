@@ -17,10 +17,37 @@ _JPEG_MAGIC = bytes.fromhex("ffd8ff")  # SOI + start of first marker
 
 class GPhoto2Camera(CameraService):
     def __init__(self, timeout: int = 30, retries: int = 3,
-                 retry_delay: float = 2.0):
+                 retry_delay: float = 2.0, focus_before: list[str] | None = None,
+                 focus_after: list[str] | None = None, focus_settle: float = 1.5):
         self._timeout = timeout
         self._retries = retries
         self._retry_delay = retry_delay
+        self._focus_before = list(focus_before or [])
+        self._focus_after = list(focus_after or [])
+        self._focus_settle = focus_settle
+
+    def _set_config(self, setting: str) -> None:
+        r = subprocess.run(["gphoto2", "--set-config", setting], capture_output=True,
+                           text=True, timeout=self._timeout)
+        if r.returncode != 0:
+            raise RuntimeError(f"gphoto2 --set-config {setting} failed: {r.stderr.strip()}")
+
+    def focus_check(self, destination: Path, autofocus: bool = True) -> Path:
+        """Autofocus once (if asked), take a test shot, then always run focus_after
+        (back to manual focus) so the next print's frames can't fail to fire."""
+        try:
+            if autofocus:
+                for setting in self._focus_before:
+                    self._set_config(setting)
+                time.sleep(self._focus_settle)
+            return self.capture_and_download(destination)
+        finally:
+            for setting in self._focus_after:
+                try:
+                    self._set_config(setting)
+                except Exception as e:  # noqa: BLE001 - report, keep restoring the rest
+                    logger.error("Restoring %s after the focus check failed: %s", setting, e,
+                                 extra={"event": "FOCUS_RESTORE_FAILED"})
 
     def capture_and_download(self, destination: Path) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
