@@ -27,6 +27,13 @@ class CameraConfig:
     timeout_seconds: int = 30
     retries: int = 3
     retry_delay_seconds: float = 2.0
+    # Focus check (POST /focus-check): gphoto2 --set-config values applied before the
+    # autofocus shot, and after it (always, even on failure). The D40 can only drive
+    # focus with an AF-S lens on "A", and in AF it refuses to fire on a plain plate,
+    # so the "after" list must put it back to manual focus.
+    focus_before: list[str] = field(default_factory=lambda: ["autofocusdrive=1"])
+    focus_after: list[str] = field(default_factory=list)
+    focus_settle_seconds: float = 1.5
 
 
 @dataclass

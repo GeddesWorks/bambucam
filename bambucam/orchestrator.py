@@ -18,6 +18,10 @@ from bambucam.upload.base import Uploader
 logger = logging.getLogger("bambucam")
 
 
+class BusyError(RuntimeError):
+    """The camera is in use for a print (or another capture)."""
+
+
 class Orchestrator:
     def __init__(self, config: BambuCamConfig, camera: CameraService,
                  compiler: Compiler, uploader: Uploader):
@@ -52,6 +56,25 @@ class Orchestrator:
             self._complete_job(cancelled=True, failed=False)
         elif event == "print_failed":
             self._complete_job(cancelled=False, failed=True)
+
+    def focus_check(self, autofocus: bool = True) -> bytes:
+        """One test shot for Maker Studio's focus check. Only while idle, so it can never
+        land in (or block) a print's timelapse. Raises BusyError otherwise."""
+        if self._sm.state != State.IDLE:
+            raise BusyError(f"not idle (state={self._sm.state.value})")
+        if not self._capture_lock.acquire(blocking=False):
+            raise BusyError("a capture is running")
+        try:
+            dest = self._base_dir / ".focus-check.jpg"
+            dest.unlink(missing_ok=True)
+            self._camera.focus_check(dest, autofocus=autofocus)
+            data = dest.read_bytes()
+            dest.unlink(missing_ok=True)
+            logger.info("Focus check shot taken (autofocus=%s)", autofocus,
+                        extra={"event": "FOCUS_CHECK"})
+            return data
+        finally:
+            self._capture_lock.release()
 
     def on_trigger(self) -> None:
         if not self._sm.is_capturing:

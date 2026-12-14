@@ -38,6 +38,9 @@ def _build_camera(config: BambuCamConfig) -> CameraService:
         timeout=config.camera.timeout_seconds,
         retries=config.camera.retries,
         retry_delay=config.camera.retry_delay_seconds,
+        focus_before=config.camera.focus_before,
+        focus_after=config.camera.focus_after,
+        focus_settle=config.camera.focus_settle_seconds,
     )
 
 
@@ -116,6 +119,7 @@ def main() -> None:
     _start_retry_sweep(orchestrator, config)
 
     printer = HttpPrinterProvider(port=config.printer.http.listen_port)
+    printer.focus_handler = orchestrator.focus_check
     printer.start(callback=orchestrator.on_print_event)
 
     # Trigger setup — GPIO only available on Pi
